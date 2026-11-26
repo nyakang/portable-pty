@@ -25,7 +25,14 @@ fn conpty_backend_cases() {
         bundled_dll().is_file(),
         "prepare the pinned ConPTY package first"
     );
-    for case in ["bundled", "missing_dll", "corrupt_dll", "missing_host"] {
+    for case in [
+        "bundled",
+        "missing_dll",
+        "corrupt_dll",
+        "missing_host",
+        "only_native_host",
+        "only_other_host",
+    ] {
         let child = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -75,6 +82,35 @@ fn run_case(case: &str) {
             }
             path
         }
+        "only_native_host" | "only_other_host" => {
+            let path = temp.join("conpty.dll");
+            std::fs::copy(bundled_dll(), &path).unwrap();
+            let native = native_host_arch();
+            let arch = if case == "only_native_host" {
+                native
+            } else if native == "arm64" {
+                "x64"
+            } else {
+                "arm64"
+            };
+            let host_dir = temp.join(arch);
+            std::fs::create_dir(&host_dir).unwrap();
+            if case == "only_native_host" {
+                std::fs::copy(
+                    bundled_dll()
+                        .parent()
+                        .unwrap()
+                        .join(arch)
+                        .join("OpenConsole.exe"),
+                    host_dir.join("OpenConsole.exe"),
+                )
+                .unwrap();
+            } else {
+                std::fs::write(host_dir.join("OpenConsole.exe"), b"unused non-native host")
+                    .unwrap();
+            }
+            path
+        }
         "missing_host" => {
             let path = temp.join("conpty.dll");
             std::fs::copy(bundled_dll(), &path).unwrap();
@@ -103,7 +139,7 @@ fn run_case(case: &str) {
         .unwrap();
 
     let status = conpty_status();
-    let expected = if case == "bundled" {
+    let expected = if matches!(case, "bundled" | "only_native_host") {
         ConptyBackend::Bundled
     } else {
         ConptyBackend::System
@@ -127,4 +163,38 @@ fn run_case(case: &str) {
     assert_eq!(status.active_bundled, 0);
     assert_eq!(status.active_system, 0);
     assert_eq!(status.last_used, Some(expected));
+}
+
+fn native_host_arch() -> &'static str {
+    use winapi::shared::minwindef::{BOOL, USHORT};
+    use winapi::um::processthreadsapi::GetCurrentProcess;
+    use winapi::um::winnt::{
+        HANDLE, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386,
+    };
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn IsWow64Process2(
+            process: HANDLE,
+            process_machine: *mut USHORT,
+            native_machine: *mut USHORT,
+        ) -> BOOL;
+    }
+    let mut process_machine = 0;
+    let mut native_machine = 0;
+    assert_ne!(
+        unsafe {
+            IsWow64Process2(
+                GetCurrentProcess(),
+                &mut process_machine,
+                &mut native_machine,
+            )
+        },
+        0
+    );
+    match native_machine {
+        IMAGE_FILE_MACHINE_AMD64 => "x64",
+        IMAGE_FILE_MACHINE_ARM64 => "arm64",
+        IMAGE_FILE_MACHINE_I386 => "x86",
+        other => panic!("unsupported native machine: {:#06x}", other),
+    }
 }

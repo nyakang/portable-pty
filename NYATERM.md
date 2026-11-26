@@ -77,3 +77,24 @@ Additional Windows validation (2026-10-17): the consuming workspace provided the
 prepared x64 ConPTY package. With NYATERM_CONPTY_TEST_DLL pointing to its
 conpty.dll, cargo test --offline --test conpty_backend -- --ignored passed,
 covering bundled selection, DLL/host fallback and active-count cleanup.
+
+## 2026-11-26 native-architecture ConPTY host validation
+
+Resolve IsWow64Process2 dynamically and use its native-machine result when
+checking OpenConsole.exe beside the configured DLL. The DLL path continues to
+follow the application architecture; the host follows Windows even under
+emulation. Missing hosts for other architectures no longer disable bundled
+ConPTY. API lookup/query failures and unknown machine types retain diagnostic
+reasons and fall back to system ConPTY. Package completeness checks and the
+published directory layout remain unchanged.
+
+Windows x64 validation: cargo test --offline -- --include-ignored passed with
+NYATERM_CONPTY_TEST_DLL pointing to NyaTerm's pinned 1.24.260710001 x64 DLL:
+20 unit tests, one integration test containing six isolated backend cases, and
+one doctest. Cases include native-host-only bundled selection, other-host-only
+fallback, missing/corrupt DLLs, missing hosts, resize and active-count cleanup.
+Unit tests cover all three host machine mappings and injected detection errors.
+Changed-file rustfmt checks passed. cargo clippy --offline --all-targets --
+-A clippy::uninit_vec passed with pre-existing warnings; the allowed lint is the
+existing procthreadattr.rs baseline documented above. Windows ARM64 hardware
+and x64 emulation on ARM64 remain unverified.
